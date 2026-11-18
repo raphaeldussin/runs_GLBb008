@@ -1,0 +1,10 @@
+start_year:              @YEAR
+start_month:             @MONTH
+start_day:               01
+start_hour:              00
+start_minute:            0
+start_second:            0
+nhours_fcst:             @NHOURS
+dt_atmos:                600
+fhrot:                   0
+restart_fh:              @NHOURS

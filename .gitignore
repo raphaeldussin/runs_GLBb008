@@ -9,3 +9,5 @@ restarts_raw
 logs
 jobscompleted
 state.txt
+sandbox_runs
+MOM6-examples*

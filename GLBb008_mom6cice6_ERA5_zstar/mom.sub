@@ -1,0 +1,349 @@
+#!/bin/bash -l
+#
+#SBATCH --mail-user=Raphael.Dussin@noaa.gov
+#SBATCH --mail-type=END,FAIL
+# -- Request that this job run on orion
+#SBATCH --partition=orion
+##SBATCH --qos=urgent
+#SBATCH -n 2759
+#SBATCH --ntasks-per-node=32
+#SBATCH --mem=0
+#SBATCH --time=08:00:00
+#SBATCH --account=marine-cpu
+#SBATCH --job-name=GLBb008_zstar
+#SBATCH --output=slurm.%j.out
+#SBATCH --error=slurm.%j.err
+#SBATCH --chdir=.
+
+ctrldir=$( pwd )
+subscript=mom.sub
+
+startyear=2020
+# number of jobs to run:
+njobs=12
+# state of the run (i.e. date)
+STATE_FILE="state.txt"
+# forcing variables to subset
+forcing_dir="/work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS"
+MACHINE_ID="orion"
+UFSsrc=/work/noaa/marine/rdussin/RTOFS_GLO.ERA5/sorc/ufs_model.fd
+
+
+# --------------------------------------------------------------------------------
+# functions
+# --------------------------------------------------------------------------------
+
+module() {
+    if [[ "$1" == "reset" ]]; then command module purge; else command module "$@"; fi
+}
+export -f module
+
+
+# --------------------------------------------------------------------------------
+# functions for interannual forcing
+# --------------------------------------------------------------------------------
+
+is_leap_year() {
+    local y=$1
+    if (( (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0) )); then
+        echo 1
+    else
+        echo 0
+    fi
+}
+
+get_days_in_month() {
+    local y=$1
+    local m=$2
+    local days=(0 31 28 31 30 31 30 31 31 30 31 30 31)
+
+    if [[ $m -eq 2 ]]; then
+        local leap=$(is_leap_year "$y")
+        if [[ $leap -eq 1 ]]; then
+            echo 29
+        else
+            echo 28
+        fi
+    else
+        echo "${days[$m]}"
+    fi
+}
+
+
+# --------------------------------------------------------------------------------
+# setup the run directory
+# --------------------------------------------------------------------------------
+
+if [ ! -d INPUT ] ; then mkdir INPUT ; fi
+if [ ! -d RESTART ] ; then mkdir RESTART ; fi
+if [ ! -d logs ] ; then mkdir logs ; fi
+if [ ! -d MOM6_OUTPUT ] ; then mkdir MOM6_OUTPUT ; fi
+if [ ! -d history ] ; then mkdir history ; fi
+
+
+# --------------------------------------------------------------------------------
+# setting up the model
+# --------------------------------------------------------------------------------
+
+mkdir -p ./modulefiles
+cp "${UFSsrc}/tests/ufs_model.x" .
+cp "${UFSsrc}/tests/module-setup.sh" .
+cp "${UFSsrc}/modulefiles/ufs_${MACHINE_ID}.intel.lua" ./modulefiles/modules.fv3.lua
+cp "${UFSsrc}/modulefiles/ufs_common.lua" ./modulefiles/
+
+source ./module-setup.sh
+module use $PWD/modulefiles
+module load modules.fv3
+
+
+# --------------------------------------------------------------------------------
+# Control the looping for jobs
+# --------------------------------------------------------------------------------
+
+if [ ! -f jobscompleted ] ; then touch jobscompleted ; fi
+
+lastjob=$( tail -1 jobscompleted )
+thisjob=$(( $lastjob + 1 )) # if file empty, takes job number one
+
+echo 'starting job #' $thisjob
+
+if [ ! -f $STATE_FILE ] ; then
+  echo "$startyear 01" | cat > $STATE_FILE
+fi
+
+# read the current time of run
+read -r YYYY MM < "$STATE_FILE"
+YEAR=$((10#$YYYY))
+MONTH=$((10#$MM))
+
+# useful numbers
+MM=$(printf "%02d" "$MONTH")
+MONTHP1=$(( MONTH + 1 ))
+MMP1=$(printf "%02d" "$MONTHP1")
+YYYYP1=$(( YEAR + 1 ))
+NDAYS=$(get_days_in_month "$YEAR" "$MONTH")
+NHOURS=$(( NDAYS * 24 ))
+
+echo "========================================"
+echo "This job number is    : $thisjob"
+echo "Batch Processing Date : $YEAR-$MM"
+echo "Days in Month         : $NDAYS"
+echo "Hours to run          : $NHOURS"
+echo "Next month/year       : $MMP1 $YYYYP1"
+echo "========================================"
+
+
+# --------------------------------------------------------------------------------
+# setting up the MOM6 namelists
+# --------------------------------------------------------------------------------
+
+# copy namelists
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_zstar/MOM_{input,override} ./INPUT/.
+#cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/MOM_{input,override,layout} ./INPUT/.
+
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/diag_table .
+sed -i -e "s;@YYYY;${YEAR};g" -e "s;@MM;${MM};g" diag_table
+
+# layout and mask_table
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_zstar/mask_table.793.56x52 ./INPUT/.
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_zstar/MOM_layout.793.56x52 ./INPUT/MOM_layout
+# input.nml and restart flag
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/input.nml .
+# at first job, replace restart by cold start and set up state file
+if [[ $thisjob == 1 ]] ; then
+   sed -i -e "s/input_filename = 'r'/input_filename = 'n'/g" input.nml
+# at second job, replace init by restart
+elif [[ $thisjob != 1 ]] ; then
+   sed -i -e "s/input_filename = 'n'/input_filename = 'r'/g" input.nml
+fi
+
+
+# --------------------------------------------------------------------------------
+# CICE6 namelist/restart
+# --------------------------------------------------------------------------------
+
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/ice_in .
+
+# edit ice namelist for date, number of timesteps and restart type
+DT_CICE=$( grep " dt " ../parm_custom_ufs/ice_in | awk '{ print $NF }' )
+NSTEPS_CICE=$(( NDAYS * 24 * 3600 / DT_CICE ))
+sed -i -e "s;@YEAR;${YEAR};g" -e "s;@MONTH;${MM};g" -e "s;@NSTEPS;${NSTEPS_CICE};g" ice_in
+#sed -i -e "s;@RUNTYPE;initial;g" -e "s;@RESTART;\.true\.;g" ice_in
+
+if [[ $thisjob == 1 ]] ; then
+  sed -i -e "s;@RUNTYPE;initial;g" -e "s;@RESTART;\.false\.;g" ice_in
+else
+  sed -i -e "s;@RUNTYPE;continue;g" -e "s;@RESTART;\.true\.;g" ice_in
+fi
+
+# set up CICE6 restart
+echo "./RESTART/iced.${YEAR}-${MM}-01-00000.nc" > ice.restart_file
+
+# --------------------------------------------------------------------------------
+# setting up the UFS namelists
+# --------------------------------------------------------------------------------
+
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/datm_in .
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/fd_ufs.yaml .
+
+# edit ufs.configure
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/ufs.configure .
+sed -i -e "s;@NHOURS;${NHOURS};g" ufs.configure
+
+# edit model configure
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/model_configure .
+sed -i -e "s;@YEAR;${YEAR};g" -e "s;@MONTH;${MM};g" -e "s;@NHOURS;${NHOURS};g" model_configure
+
+# set up forcing files in datm.streams
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/datm.streams .
+ERA5FILES=""
+for d in $( seq -f %02g 1 $NDAYS ) ; do
+  ERA5FILES="$ERA5FILES INPUT/era5_forcing_y${YEAR}m${MM}d${d}.nc"
+done
+# bridge to next month
+if [[ $MONTH == 12 ]] ; then
+  ERA5FILES="$ERA5FILES INPUT/era5_forcing_y${YYYYP1}m01d01.nc"
+else
+  ERA5FILES="$ERA5FILES INPUT/era5_forcing_y${YEAR}m${MMP1}d01.nc"
+fi
+sed -i -e "s;@ERA5FILES;${ERA5FILES};g" -e "s;@YEAR;${YEAR};g" -e "s;@YYYYP1;${YYYYP1};g" datm.streams
+
+
+# --------------------------------------------------------------------------------
+# setting up the input files
+# --------------------------------------------------------------------------------
+
+# grid, topo and other fixed files
+ln -sf /work/noaa/marine/rdussin/datasets/RTOFS3/fix/mom6/20250128/008/*.nc INPUT/.
+ln -sf /work/noaa/marine/rdussin/datasets/RTOFS3/fix/mom6/vgrid/vgrid_glorys.nc INPUT/.
+cp INPUT/ocean_topog.nc INPUT/topog.nc
+
+# restart/ICs for MOM6
+if [[ $thisjob == 1 ]] ; then
+  ln -sf /work/noaa/marine/rdussin/datasets/ICs/ocean_MOM6_GLBc008_Matt_Jan2020/remap_RTOFS3/ocean_init_202001_MOM6_1x1deg.nc ./INPUT/.
+fi
+
+# restart for CICE6
+if [[ $thisjob == 1 ]] ; then
+  cp /work/noaa/marine/rdussin/datasets/ICs/seaice_restart_CICE6_Jan2022/iced.2020-01-01-00000.nc ./RESTART/.
+fi
+
+# forcing files
+rm  ./INPUT/era5_forcing*nc # clean up forcing from previous job
+ln -sf /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/${YEAR}.accumfluxes/era5_forcing_y${YEAR}m${MM}d??.nc ./INPUT/.
+# bridge to next month
+if [[ $MONTH == 12 ]] ; then
+  ln -sf /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/${YYYYP1}.accumfluxes/era5_forcing_y${YYYYP1}m01d01.nc ./INPUT/.
+else
+  ln -sf /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/${YEAR}.accumfluxes/era5_forcing_y${YEAR}m${MMP1}d01.nc ./INPUT/.
+fi
+
+# remap files
+cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/mesh.datm.era5.nc ./INPUT/.
+cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.bilin.nc .
+cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.conserve.nc .
+cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.patch.nc .
+
+# fix files for CICE6
+cp /work2/noaa/global/role-global/fix/cice/20240416/008/grid_cice_NEMS_mx008.nc .
+cp /work2/noaa/global/role-global/fix/cice/20240416/008/kmtu_cice_NEMS_mx008.nc .
+cp /work2/noaa/global/role-global/fix/cice/20240416/008/mesh.mx008.nc .
+
+
+# --------------------------------------------------------------------------------
+# setup environment/system
+# --------------------------------------------------------------------------------
+
+export OMP_NUM_THREADS=1
+export ESMF_RUNTIME_PROFILE=ON
+export ESMF_RUNTIME_PROFILE_OUTPUT="SUMMARY"
+export NC_BLKSZ=1M
+
+ulimit -s unlimited
+ulimit -l unlimited
+ulimit -c 0
+export I_MPI_SHM_HEAP_VSIZE=8192
+export UCX_MEM_CACHE=n
+export UCX_MEM_MALLOC_HOOKS=no
+export MPICH_MPIIO_HINTS="*:romio_cb_write=enable:romio_cb_read=enable"
+if [ "${JOB_SHOULD_FAIL:-NO}" = WHEN_RUNNING ] ; then
+    echo "The job should abort now." 1>&2; false
+fi
+
+
+# --------------------------------------------------------------------------------
+# Run the model
+# --------------------------------------------------------------------------------
+
+srun -n $SLURM_NTASKS --label --distribution=block:block ./ufs_model.x > ufs.out 2>&1
+
+# catch this from the output of the job
+runok=$( tail -200 ufs.out | grep -i "Total runtime" )
+
+# --------------------------------------------------------------------------------
+# Move outputs out of the way
+# --------------------------------------------------------------------------------
+
+
+if [[ $runok != '' ]] ; then
+   # move outputs
+   mkdir -p ./history/ocean.$thisjob
+   mv ocean*.nc* ./history/ocean.$thisjob/.
+
+   # move restarts, update links in INPUT
+   mkdir -p ${ctrldir}/RESTART/ocean_restarts.$thisjob
+   mv ${ctrldir}/RESTART/*MOM* ${ctrldir}/RESTART/ocean_restarts.$thisjob/.
+   # clean up older restarts
+   rm INPUT/MOM.res*
+   # Use Bash globbing instead of ls | grep
+   for filepath in ${ctrldir}/RESTART/ocean_restarts."$thisjob"/*MOM.res*; do
+     # Skip if no files are found
+     [ -f "$filepath" ] || continue
+     f=$(basename "$filepath")
+     filelinked="MOM.res${f#*MOM.res}"
+     ln -sf "$filepath" "${ctrldir}/INPUT/$filelinked"
+   done
+
+   # move logs
+   tar -cvf logs.tar.$thisjob MOM6_OUTPUT ufs.out logfile.* diag_table atm.log log.cmeps.* logfile.000000.out log.ice.timer  mediator.log warnfile.000000.out datm_in datm.streams ESMF_Profile.summary input.nml fd_ufs.yaml ice_in ice.restart_file ice_diag.d
+   mv logs.tar.$thisjob ./logs/.
+   rm -rf MOM6_OUTPUT ufs.out logfile.* diag_table atm.log log.cmeps.* logfile.000000.out log.ice.timer  mediator.log warnfile.000000.out datm_in datm.streams ESMF_Profile.summary input.nml fd_ufs.yaml ice_in ice.restart_file ice_diag.d
+else
+   # run blew up
+   echo "run blew up"
+   exit 1
+fi
+
+# --------------------------------------------------------------------------------
+# Move on to the next job
+# --------------------------------------------------------------------------------
+
+
+if [[ $runok != '' ]] ; then
+   # notify completion
+   echo $thisjob >> $ctrldir/jobscompleted
+   # update state file
+   NEXT_MONTH=$(( MONTH + 1 ))
+   NEXT_YEAR=$YEAR
+    
+   if [[ $NEXT_MONTH -gt 12 ]]; then
+       NEXT_MONTH=1
+       NEXT_YEAR=$(( YEAR + 1 ))
+   fi
+    
+   NEXT_MM_STR=$(printf "%02d" "$NEXT_MONTH")
+    
+   echo "$NEXT_YEAR $NEXT_MM_STR" > "$STATE_FILE"
+   echo "Updated $STATE_FILE to the next run: $NEXT_YEAR $NEXT_MM_STR"
+   # test for resubmission
+   if (( $thisjob < $njobs )) ; then
+      cd $ctrldir ; sbatch --begin=now+1minute ./$subscript
+   else
+      # final job
+      echo this is the last job
+   fi
+else
+   # run blew up
+   echo "run blew up"
+   exit 1
+fi
