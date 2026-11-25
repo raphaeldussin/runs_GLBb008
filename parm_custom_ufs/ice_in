@@ -181,15 +181,15 @@
 /
 
 &domain_nml
-    nprocs            = 384
+    nprocs            = 750
     nx_global         = 4500
     ny_global         = 3297
     block_size_x      = 12
-    block_size_y      = 3297
-    max_blocks        = -1
-    processor_shape   = 'slenderX1'
+    block_size_y      = 1649
+    max_blocks        = 1
+    processor_shape   = 'slenderX2'
     distribution_type = 'cartesian'
-    distribution_wght = 'latitude'
+    distribution_wght = 'none'
     ew_boundary_type  = 'cyclic'
     ns_boundary_type  = 'tripole'
     maskhalo_dyn      = .false.

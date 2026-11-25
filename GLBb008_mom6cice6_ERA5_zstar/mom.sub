@@ -3,10 +3,13 @@
 #SBATCH --mail-user=Raphael.Dussin@noaa.gov
 #SBATCH --mail-type=END,FAIL
 # -- Request that this job run on orion
-#SBATCH --partition=orion
+##SBATCH --partition=orion
+##SBATCH -n 3125
+##SBATCH --ntasks-per-node=32
+#SBATCH --partition=hercules
 ##SBATCH --qos=urgent
-#SBATCH -n 2759
-#SBATCH --ntasks-per-node=32
+#SBATCH -n 3125
+#SBATCH --ntasks-per-node=60
 #SBATCH --mem=0
 #SBATCH --time=08:00:00
 #SBATCH --account=marine-cpu
@@ -25,8 +28,10 @@ njobs=12
 STATE_FILE="state.txt"
 # forcing variables to subset
 forcing_dir="/work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS"
-MACHINE_ID="orion"
-UFSsrc=/work/noaa/marine/rdussin/RTOFS_GLO.ERA5/sorc/ufs_model.fd
+MACHINE_ID="hercules"
+UFSsrc=/work/noaa/marine/rdussin/RTOFS_GLO.ERA5_hercules/sorc/ufs_model.fd
+#MACHINE_ID="orion"
+#UFSsrc=/work/noaa/marine/rdussin/RTOFS_GLO.ERA5/sorc/ufs_model.fd
 
 
 # --------------------------------------------------------------------------------
@@ -124,6 +129,10 @@ YYYYP1=$(( YEAR + 1 ))
 NDAYS=$(get_days_in_month "$YEAR" "$MONTH")
 NHOURS=$(( NDAYS * 24 ))
 
+# profiling
+#NDAYS=2
+#NHOURS=$(( NDAYS * 24 ))
+
 echo "========================================"
 echo "This job number is    : $thisjob"
 echo "Batch Processing Date : $YEAR-$MM"
@@ -200,14 +209,13 @@ ERA5FILES=""
 for d in $( seq -f %02g 1 $NDAYS ) ; do
   ERA5FILES="$ERA5FILES INPUT/era5_forcing_y${YEAR}m${MM}d${d}.nc"
 done
-# bridge to next month
+# bridge to next month/year
 if [[ $MONTH == 12 ]] ; then
   ERA5FILES="$ERA5FILES INPUT/era5_forcing_y${YYYYP1}m01d01.nc"
 else
   ERA5FILES="$ERA5FILES INPUT/era5_forcing_y${YEAR}m${MMP1}d01.nc"
 fi
 sed -i -e "s;@ERA5FILES;${ERA5FILES};g" -e "s;@YEAR;${YEAR};g" -e "s;@YYYYP1;${YYYYP1};g" datm.streams
-
 
 # --------------------------------------------------------------------------------
 # setting up the input files
@@ -229,7 +237,9 @@ if [[ $thisjob == 1 ]] ; then
 fi
 
 # forcing files
+if [[ $thisjob != 1 ]] ; then
 rm  ./INPUT/era5_forcing*nc # clean up forcing from previous job
+fi
 ln -sf /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/${YEAR}.accumfluxes/era5_forcing_y${YEAR}m${MM}d??.nc ./INPUT/.
 # bridge to next month
 if [[ $MONTH == 12 ]] ; then
@@ -270,7 +280,6 @@ if [ "${JOB_SHOULD_FAIL:-NO}" = WHEN_RUNNING ] ; then
     echo "The job should abort now." 1>&2; false
 fi
 
-
 # --------------------------------------------------------------------------------
 # Run the model
 # --------------------------------------------------------------------------------
@@ -294,7 +303,9 @@ if [[ $runok != '' ]] ; then
    mkdir -p ${ctrldir}/RESTART/ocean_restarts.$thisjob
    mv ${ctrldir}/RESTART/*MOM* ${ctrldir}/RESTART/ocean_restarts.$thisjob/.
    # clean up older restarts
-   rm INPUT/MOM.res*
+   if [[ $thisjob != 1 ]] ; then
+     rm INPUT/MOM.res*
+   fi
    # Use Bash globbing instead of ls | grep
    for filepath in ${ctrldir}/RESTART/ocean_restarts."$thisjob"/*MOM.res*; do
      # Skip if no files are found

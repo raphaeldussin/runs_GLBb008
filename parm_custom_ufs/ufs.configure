@@ -16,7 +16,7 @@ EARTH_attributes::
 MED_petlist_bounds:             0 255
 ATM_petlist_bounds:             0 255
 OCN_petlist_bounds:             256 2374
-ICE_petlist_bounds:             2375 2758
+ICE_petlist_bounds:             2375 3124
 
 # MED #
 MED_model:                      cmeps
