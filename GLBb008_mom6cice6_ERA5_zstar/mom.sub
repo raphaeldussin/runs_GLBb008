@@ -23,11 +23,11 @@ subscript=mom.sub
 
 startyear=2020
 # number of jobs to run:
-njobs=12
+njobs=72
 # state of the run (i.e. date)
 STATE_FILE="state.txt"
 # forcing variables to subset
-forcing_dir="/work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS"
+forcing_dir="/work3/noaa/marine/rdussin/datasets/ERA5/forcing_UFS"
 MACHINE_ID="hercules"
 UFSsrc=/work/noaa/marine/rdussin/RTOFS_GLO.ERA5_hercules/sorc/ufs_model.fd
 #MACHINE_ID="orion"
@@ -147,8 +147,9 @@ echo "========================================"
 # --------------------------------------------------------------------------------
 
 # copy namelists
-cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_zstar/MOM_{input,override} ./INPUT/.
-#cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/MOM_{input,override,layout} ./INPUT/.
+#cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_zstar/MOM_{input,override} ./INPUT/.
+# zstar but correct A-point stagger for coupler
+cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/MOM_{input,override} ./INPUT/.
 
 cp /work/noaa/marine/rdussin/runs_mom6/parm_custom_ufs/diag_table .
 sed -i -e "s;@YYYY;${YEAR};g" -e "s;@MM;${MM};g" diag_table
@@ -222,37 +223,37 @@ sed -i -e "s;@ERA5FILES;${ERA5FILES};g" -e "s;@YEAR;${YEAR};g" -e "s;@YYYYP1;${Y
 # --------------------------------------------------------------------------------
 
 # grid, topo and other fixed files
-ln -sf /work/noaa/marine/rdussin/datasets/RTOFS3/fix/mom6/20250128/008/*.nc INPUT/.
-ln -sf /work/noaa/marine/rdussin/datasets/RTOFS3/fix/mom6/vgrid/vgrid_glorys.nc INPUT/.
+ln -sf /work3/noaa/marine/rdussin/datasets/RTOFS3/fix/mom6/20250128/008/*.nc INPUT/.
+ln -sf /work3/noaa/marine/rdussin/datasets/RTOFS3/fix/mom6/vgrid/vgrid_glorys.nc INPUT/.
 cp INPUT/ocean_topog.nc INPUT/topog.nc
 
 # restart/ICs for MOM6
 if [[ $thisjob == 1 ]] ; then
-  ln -sf /work/noaa/marine/rdussin/datasets/ICs/ocean_MOM6_GLBc008_Matt_Jan2020/remap_RTOFS3/ocean_init_202001_MOM6_1x1deg.nc ./INPUT/.
+  ln -sf /work3/noaa/marine/rdussin/datasets/ICs/ocean_MOM6_GLBc008_Matt_Jan2020/remap_RTOFS3/ocean_init_202001_MOM6_1x1deg.nc ./INPUT/.
 fi
 
 # restart for CICE6
 if [[ $thisjob == 1 ]] ; then
-  cp /work/noaa/marine/rdussin/datasets/ICs/seaice_restart_CICE6_Jan2022/iced.2020-01-01-00000.nc ./RESTART/.
+  cp /work3/noaa/marine/rdussin/datasets/ICs/seaice_restart_CICE6_Jan2022/iced.2020-01-01-00000.nc ./RESTART/.
 fi
 
 # forcing files
 if [[ $thisjob != 1 ]] ; then
 rm  ./INPUT/era5_forcing*nc # clean up forcing from previous job
 fi
-ln -sf /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/${YEAR}.accumfluxes/era5_forcing_y${YEAR}m${MM}d??.nc ./INPUT/.
+ln -sf ${forcing_dir}/${YEAR}.accumfluxes/era5_forcing_y${YEAR}m${MM}d??.nc ./INPUT/.
 # bridge to next month
 if [[ $MONTH == 12 ]] ; then
-  ln -sf /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/${YYYYP1}.accumfluxes/era5_forcing_y${YYYYP1}m01d01.nc ./INPUT/.
+  ln -sf ${forcing_dir}/${YYYYP1}.accumfluxes/era5_forcing_y${YYYYP1}m01d01.nc ./INPUT/.
 else
-  ln -sf /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/${YEAR}.accumfluxes/era5_forcing_y${YEAR}m${MMP1}d01.nc ./INPUT/.
+  ln -sf ${forcing_dir}/${YEAR}.accumfluxes/era5_forcing_y${YEAR}m${MMP1}d01.nc ./INPUT/.
 fi
 
 # remap files
-cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/mesh.datm.era5.nc ./INPUT/.
-cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.bilin.nc .
-cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.conserve.nc .
-cp /work/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.patch.nc .
+cp /work3/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/mesh.datm.era5.nc ./INPUT/.
+cp /work3/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.bilin.nc .
+cp /work3/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.conserve.nc .
+cp /work3/noaa/marine/rdussin/datasets/ERA5/forcing_UFS/map.era5.mx008.patch.nc .
 
 # fix files for CICE6
 cp /work2/noaa/global/role-global/fix/cice/20240416/008/grid_cice_NEMS_mx008.nc .
