@@ -1,0 +1,19 @@
+&datm_nml
+  datamode = "UFS"
+  calc_opts = "partition_sw_4band,subtract_snow_from_precip"
+  sw_frac_vdr = 0.285
+  sw_frac_vdf = 0.285
+  sw_frac_ndr = 0.215
+  sw_frac_ndf = 0.215
+  factorfn_data = "null"
+  factorfn_mesh = "null"
+  flds_co2 = .false.
+  flds_presaero = .false.
+  iradsw = 1
+  model_maskfile = "INPUT/mesh.datm.era5.nc"
+  model_meshfile = "INPUT/mesh.datm.era5.nc"
+  nx_global = 1440
+  ny_global = 721
+  restfilm = "null"
+  skip_restart_read = .true.
+/
