@@ -180,20 +180,19 @@
 /
 
 &domain_nml
-    nprocs            = 750
-    nx_global         = 4500
-    ny_global         = 3297
-    block_size_x      = 12
-    block_size_y      = 1649
-    max_blocks        = 1
-    processor_shape   = 'slenderX2'
-    distribution_type = 'cartesian'
-    distribution_wght = 'none'
-    ew_boundary_type  = 'cyclic'
-    ns_boundary_type  = 'tripole'
-    maskhalo_dyn      = .false.
-    maskhalo_remap    = .false.
-    maskhalo_bound    = .false.
+    nprocs              = 768
+    nx_global           = 4500
+    ny_global           = 3297
+    block_size_x        = 50
+    block_size_y        = 50
+    max_blocks          = -1             ! Auto-computes exact max_blocks at runtime
+    distribution_type   = 'roundrobin'
+    distribution_wght   = 'latitude'     ! Weights polar blocks higher for load balance
+    ew_boundary_type    = 'cyclic'
+    ns_boundary_type    = 'tripole'      ! Standard for 4500x3297 1/12-deg global grid
+    maskhalo_dyn        = .true.         ! Skips halo updates for land/ice-free cells
+    maskhalo_remap      = .true.
+    maskhalo_bound      = .true.
 /
 
 &zbgc_nml
